@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.AppDatabase
 import com.example.data.DayCheckInEntity
 import com.example.data.SavingsJarEntity
@@ -18,6 +19,9 @@ import com.example.domain.SaverRank
 import com.example.domain.formatPeso
 import com.example.notifications.ReminderScheduler
 import com.example.share.ShareCardGenerator
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateInfo
+import com.example.update.UpdateCheckResult
 import com.example.widget.PesoJarWidgetProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -71,6 +75,12 @@ class PesoJarViewModel(application: Application) : AndroidViewModel(application)
 
     private val _confettiBurstKey = MutableStateFlow(0)
     val confettiBurstKey: StateFlow<Int> = _confettiBurstKey
+
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate
 
     private val _events = MutableSharedFlow<UiSnackbarEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiSnackbarEvent> = _events.asSharedFlow()
@@ -157,6 +167,7 @@ class PesoJarViewModel(application: Application) : AndroidViewModel(application)
             repository.ensureDefaultJarExists()
             PesoJarWidgetProvider.triggerRefresh(application)
         }
+        checkForUpdates(manual = false)
     }
 
     private fun refreshWidget() {
@@ -401,5 +412,51 @@ class PesoJarViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             repository.setThemeMode(mode)
         }
+    }
+
+    fun checkForUpdates(manual: Boolean = false) {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            when (
+                val result = AppUpdateChecker.checkForUpdate(
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    currentVersionName = BuildConfig.VERSION_NAME
+                )
+            ) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _availableUpdate.value = result.info
+                }
+                UpdateCheckResult.UpToDate -> {
+                    if (manual) {
+                        _events.emit(
+                            UiSnackbarEvent.Message("You're on the latest version (v${BuildConfig.VERSION_NAME})")
+                        )
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (manual) {
+                        _events.emit(
+                            UiSnackbarEvent.Message("Couldn't check for updates right now")
+                        )
+                    }
+                }
+            }
+            _isCheckingUpdate.value = false
+        }
+    }
+
+    fun openUpdateDownload(info: AppUpdateInfo) {
+        val opened = AppUpdateChecker.openDownloadUrl(getApplication(), info.downloadUrl)
+        _availableUpdate.value = null
+        if (!opened) {
+            viewModelScope.launch {
+                _events.emit(UiSnackbarEvent.Message("Couldn't open update download link"))
+            }
+        }
+    }
+
+    fun dismissUpdatePopup() {
+        _availableUpdate.value = null
     }
 }

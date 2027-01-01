@@ -55,10 +55,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.R
 import com.example.domain.CalendarDayItem
 import com.example.domain.CalendarMath
 import com.example.ui.components.ConfettiOverlay
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CatchUpHelperSheet
 import com.example.ui.screens.DayDetailSheet
@@ -89,6 +91,8 @@ private val navDestinations = listOf(
 fun PesoJarApp(viewModel: PesoJarViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val confettiBurstKey by viewModel.confettiBurstKey.collectAsStateWithLifecycle()
+    val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showWelcome by rememberSaveable { mutableStateOf(true) }
     var currentTab by remember { mutableStateOf(AppTab.CALENDAR) }
@@ -312,6 +316,8 @@ fun PesoJarApp(viewModel: PesoJarViewModel) {
                                                     onToggleWeeklyRecap = viewModel::setWeeklyRecapEnabled,
                                                     onSendWeeklyRecapPreview = viewModel::sendWeeklyRecapPreview,
                                                     onChangeThemeMode = viewModel::setThemeMode,
+                                                    isCheckingUpdate = isCheckingUpdate,
+                                                    onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
                                                     contentPadding = innerPadding
                                                 )
                                             }
@@ -412,5 +418,16 @@ fun PesoJarApp(viewModel: PesoJarViewModel) {
 
         // Global confetti coin burst on deposits, smart matches, catch-ups & rank ups!
         ConfettiOverlay(burstKey = confettiBurstKey)
+
+        // Show update pop-up once inside the app so Pip's landing greeting stays clean
+        val updateInfo = availableUpdate
+        if (!showWelcome && updateInfo != null) {
+            UpdateAvailableDialog(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                updateInfo = updateInfo,
+                onUpdateNow = { viewModel.openUpdateDownload(updateInfo) },
+                onDismiss = viewModel::dismissUpdatePopup
+            )
+        }
     }
 }

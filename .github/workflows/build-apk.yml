@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
@@ -12,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -50,17 +55,50 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Compute version metadata
+        run: |
+          VERSION_CODE="${{ github.run_number }}"
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          TAG_NAME="v${VERSION_NAME}"
+          LAST_COMMIT_MSG="$(git log -1 --pretty=%B | head -n 1)"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_ENV"
+          echo "APK_FILE=PesoJar-${TAG_NAME}.apk" >> "$GITHUB_ENV"
+          {
+            echo "RELEASE_NOTE<<EOF"
+            echo "Build ${VERSION_CODE} — ${LAST_COMMIT_MSG}"
+            echo "EOF"
+          } >> "$GITHUB_ENV"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug \
+            -PappVersionCode="$VERSION_CODE" \
+            -PappVersionName="$VERSION_NAME" \
+            --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK_FILE"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: PesoJar-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.APK_FILE }}
           retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: PesoJar ${{ env.TAG_NAME }}
+          body: |
+            ${{ env.RELEASE_NOTE }}
+
+            Install this APK over your existing PesoJar app to keep all your jars, streaks, and savings history intact.
+          files: ${{ env.APK_FILE }}
+          make_latest: true
+          generate_release_notes: true
